@@ -34,6 +34,9 @@ body {
   box-sizing: border-box;
 }
 
+input, select { width: 100%; border: 1px solid #c3e3d2; border-radius: .75rem; padding: .7rem .8rem; background: #fff; color: #17212b; outline: none; }
+input:focus, select:focus { border-color: #368264; box-shadow: 0 0 0 3px #dff0e7; }
+
 /* safe-area padding for mobile bottom nav */
 .pb-safe {
   padding-bottom: calc(env(safe-area-inset-bottom) + 5rem);
