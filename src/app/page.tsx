@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/components/ToastProvider";
@@ -26,9 +26,12 @@ function GoogleMark() {
 }
 
 export default function Home() {
-  const { user, loading, loginGoogle } = useAuth();
+  const { user, loading, loginGoogle, loginEmail, registerEmail } = useAuth();
   const router = useRouter();
   const [signingIn, setSigningIn] = useState(false);
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const { notify } = useToast();
 
   useEffect(() => {
@@ -54,6 +57,27 @@ export default function Home() {
     }
   };
 
+  const handleEmailAuth = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSigningIn(true);
+    try {
+      if (mode === "register") await registerEmail(email, password);
+      else await loginEmail(email, password);
+    } catch (e) {
+      const code = typeof e === "object" && e && "code" in e ? String(e.code) : "";
+      const messages: Record<string, string> = {
+        "auth/email-already-in-use": "อีเมลนี้มีบัญชีอยู่แล้ว ลองเข้าสู่ระบบแทน",
+        "auth/invalid-credential": "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
+        "auth/weak-password": "รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร",
+        "auth/invalid-email": "รูปแบบอีเมลไม่ถูกต้อง",
+        "auth/operation-not-allowed": "ยังไม่ได้เปิด Email/Password ใน Firebase Authentication",
+      };
+      notify(messages[code] ?? "เข้าสู่ระบบไม่สำเร็จ ลองใหม่อีกครั้ง", "error");
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   if (loading || user) {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -68,16 +92,16 @@ export default function Home() {
       <section className="flex-1 space-y-6 text-center md:text-left">
         <div className="flex items-center justify-center gap-3 md:justify-start">
           <Logo size={52} />
-          <span className="text-3xl font-bold text-blush-700 dark:text-blush-200">Rubjai</span>
+          <span className="text-3xl font-bold text-blush-700 dark:text-blush-200">กระเป๋าฉัน</span>
         </div>
         <h1 className="text-4xl font-bold leading-tight text-blush-700 dark:text-blush-200 md:text-5xl">
-          บันทึกรายรับรายจ่าย
+          เห็นภาพการเงิน
           <br />
-          ง่าย เป็นระเบียบ ในที่เดียว
+          ได้ในทุกวัน
         </h1>
         <p className="mx-auto max-w-md text-lg text-blush-600 dark:text-blush-300/80 md:mx-0">
-          จดทุกบาททุกสตางค์ แยกหมวดรายรับรายจ่าย เห็นยอดคงเหลือแบบเรียลไทม์
-          ข้อมูลของคุณเป็นของคุณคนเดียว
+          บันทึกรายรับและรายจ่ายอย่างเป็นส่วนตัว ง่าย และปลอดภัย
+          เห็นยอดคงเหลือของคุณแบบเรียลไทม์
         </p>
 
         <div className="grid max-w-md gap-3 sm:grid-cols-3">
@@ -93,14 +117,27 @@ export default function Home() {
           <h2 className="text-center text-xl font-semibold text-blush-700 dark:text-blush-200">
             เข้าสู่ระบบ
           </h2>
-          <p className="mt-1 text-center text-sm text-blush-500">
-            ใช้บัญชี Google ของคุณ
-          </p>
+          <p className="mt-1 text-center text-sm text-blush-500">{mode === "login" ? "เข้าสู่ระบบเพื่อจัดการการเงินของคุณ" : "สร้างบัญชีเพื่อเริ่มบันทึกการเงิน"}</p>
+
+          <form className="mt-6 space-y-3" onSubmit={handleEmailAuth}>
+            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="อีเมล" className="w-full rounded-xl border border-blush-200 bg-white px-4 py-3 text-sm text-blush-800 outline-none transition placeholder:text-blush-300 focus:border-blush-400 focus:ring-2 focus:ring-blush-100 dark:border-plum-800 dark:bg-plum-800 dark:text-blush-100" />
+            <input type="password" required minLength={6} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)" className="w-full rounded-xl border border-blush-200 bg-white px-4 py-3 text-sm text-blush-800 outline-none transition placeholder:text-blush-300 focus:border-blush-400 focus:ring-2 focus:ring-blush-100 dark:border-plum-800 dark:bg-plum-800 dark:text-blush-100" />
+            <button type="submit" disabled={signingIn} className="flex w-full items-center justify-center gap-2 rounded-xl bg-blush-600 px-4 py-3 font-medium text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-blush-700 hover:shadow-md disabled:opacity-60 disabled:hover:translate-y-0">
+              {signingIn && <Loader2 className="h-5 w-5 animate-spin" />}
+              {mode === "login" ? "เข้าสู่ระบบ" : "สร้างบัญชี"}
+            </button>
+          </form>
+
+          <button type="button" onClick={() => setMode(mode === "login" ? "register" : "login")} className="mt-3 w-full text-center text-sm font-medium text-blush-600 hover:text-blush-800 dark:text-blush-300">
+            {mode === "login" ? "ยังไม่มีบัญชี? สร้างบัญชี" : "มีบัญชีอยู่แล้ว? เข้าสู่ระบบ"}
+          </button>
+
+          <div className="my-5 flex items-center gap-3 text-xs text-blush-400 before:h-px before:flex-1 before:bg-blush-100 after:h-px after:flex-1 after:bg-blush-100">หรือ</div>
 
           <button
             onClick={handleLogin}
             disabled={signingIn}
-            className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-blush-200 dark:border-plum-800 bg-white dark:bg-plum-800 px-4 py-3 font-medium text-blush-700 dark:text-blush-200 shadow-sm transition hover:-translate-y-0.5 hover:border-blush-300 hover:shadow-md disabled:opacity-60 disabled:hover:translate-y-0"
+            className="flex w-full items-center justify-center gap-3 rounded-xl border border-blush-200 dark:border-plum-800 bg-white dark:bg-plum-800 px-4 py-3 font-medium text-blush-700 dark:text-blush-200 shadow-sm transition hover:-translate-y-0.5 hover:border-blush-300 hover:shadow-md disabled:opacity-60 disabled:hover:translate-y-0"
           >
             {signingIn ? (
               <Loader2 className="h-5 w-5 animate-spin" />

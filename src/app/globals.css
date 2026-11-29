@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  --bg: #fffafc;
+  --bg: #f6f8f7;
 }
 
 html,
@@ -14,20 +14,20 @@ body {
 
 body {
   background:
-    radial-gradient(1200px 600px at 100% -10%, #ffe9f2 0%, transparent 55%),
-    radial-gradient(1000px 500px at -10% 110%, #ffd3e5 0%, transparent 50%),
+    radial-gradient(1200px 600px at 100% -10%, #e0f0e7 0%, transparent 55%),
+    radial-gradient(1000px 500px at -10% 110%, #dceee7 0%, transparent 50%),
     var(--bg);
-  color: #4a2b3a;
+  color: #17212b;
   min-height: 100vh;
 }
 
 .dark body {
-  --bg: #180d14;
+  --bg: #0b1e18;
   background:
-    radial-gradient(1200px 600px at 100% -10%, #3a1f2e 0%, transparent 55%),
-    radial-gradient(1000px 500px at -10% 110%, #2a1420 0%, transparent 50%),
+    radial-gradient(1200px 600px at 100% -10%, #1c493c 0%, transparent 55%),
+    radial-gradient(1000px 500px at -10% 110%, #123b30 0%, transparent 50%),
     var(--bg);
-  color: #f4dbe6;
+  color: #e4f3eb;
 }
 
 * {
@@ -44,35 +44,35 @@ body {
   }
 }
 
-/* thin pink scrollbar */
+/* thin green scrollbar */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #ffb3d1;
+  background: #98cfb5;
   border-radius: 999px;
 }
 .dark ::-webkit-scrollbar-thumb {
-  background: #4a2431;
+  background: #235342;
 }
 
 /* dark form controls */
 .dark input,
 .dark select,
 .dark textarea {
-  background-color: #241521;
-  color: #f4dbe6;
+  background-color: #142e26;
+  color: #e4f3eb;
   color-scheme: dark;
 }
 .dark .input {
-  background-color: #241521 !important;
-  color: #f4dbe6 !important;
-  border-color: #3a2431 !important;
+  background-color: #142e26 !important;
+  color: #e4f3eb !important;
+  border-color: #235342 !important;
 }
 .dark input::placeholder,
 .dark textarea::placeholder {
-  color: #a06b83;
+  color: #8fb7a5;
 }
 
 /* ---------- animations ---------- */

@@ -1,6 +1,6 @@
-# Rubjai — เว็บบันทึกรายรับรายจ่าย
+# กระเป๋าฉัน — เว็บบันทึกรายรับรายจ่าย
 
-เว็บบันทึกรายรับรายจ่ายส่วนตัว ล็อกอินด้วย Google และ **แยกข้อมูลรายบุคคล** (ใครล็อกอิน เห็นเฉพาะข้อมูลตัวเอง)
+เว็บบันทึกรายรับรายจ่ายส่วนตัว ล็อกอินด้วยอีเมล/รหัสผ่านหรือ Google และ **แยกข้อมูลรายบุคคล** (ใครล็อกอิน เห็นเฉพาะข้อมูลตัวเอง)
 
 - **Next.js 15** (App Router) + **TypeScript** + **Tailwind CSS**
 - **Firebase Authentication** (Google Sign-In)
@@ -70,10 +70,10 @@ users/{uid}/budgets/{weekKey}
 
 เข้า [Firebase Console](https://console.firebase.google.com/) → เลือกโปรเจกต์ **rubjai-64b74**
 
-### 2.1 เปิด Google Sign-In
+### 2.1 เปิดวิธีเข้าสู่ระบบ
 1. เมนูซ้าย **Build → Authentication → Get started**
-2. แท็บ **Sign-in method → Add new provider → Google → Enable**
-3. เลือก support email → **Save**
+2. แท็บ **Sign-in method → Add new provider → Email/Password → Enable** → **Save**
+3. (แนะนำ) เพิ่ม **Google → Enable** เลือก support email → **Save**
 
 ### 2.2 เปิด Firestore
 1. เมนูซ้าย **Build → Firestore Database → Create database**
