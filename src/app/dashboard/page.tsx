@@ -1,153 +1,286 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowUpRight, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, WalletCards } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
+import { SummaryCards } from "@/components/SummaryCards";
+import { FilterBar, type Filters } from "@/components/FilterBar";
+import { TransactionForm } from "@/components/TransactionForm";
+import { TransactionList } from "@/components/TransactionList";
+import { Modal } from "@/components/Modal";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { MonthlyReportTemplate } from "@/components/MonthlyReportTemplate";
 import { useToast } from "@/components/ToastProvider";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
-import { addTransaction, removeTransaction, subscribeTransactions } from "@/lib/transactions";
-import { formatMoney, todayIso } from "@/lib/format";
-import type { NewTransaction, Transaction, TxType } from "@/lib/types";
+import {
+  subscribeTransactions,
+  addTransaction,
+  updateTransaction,
+  removeTransaction,
+} from "@/lib/transactions";
+import { exportTransactionsCsv } from "@/lib/exporters";
+import { exportNodeAsPdf } from "@/lib/pdfExport";
+import { monthLabel } from "@/lib/week";
+import type { NewTransaction, Transaction } from "@/lib/types";
 
 export default function Dashboard() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const { notify } = useToast();
-  const { accounts, categoriesForType, labelOf } = useData();
+  const { labelOf, accountName } = useData();
   const [rows, setRows] = useState<Transaction[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [type, setType] = useState<TxType>("expense");
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("");
-  const [accountId, setAccountId] = useState("");
-  const [description, setDescription] = useState("");
-  const [date, setDate] = useState(todayIso());
-  const [note, setNote] = useState("");
-
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
-  useEffect(() => { if (!user) return; return subscribeTransactions(user.uid, (items) => { setRows(items); setDataLoading(false); }); }, [user]);
-
-  const month = todayIso().slice(0, 7);
-  const totals = useMemo(() => rows.filter((row) => row.date.startsWith(month)).reduce((sum, row) => ({ income: sum.income + (row.type === "income" ? row.amount : 0), expense: sum.expense + (row.type === "expense" ? row.amount : 0) }), { income: 0, expense: 0 }), [rows, month]);
-  const categoryOptions = useMemo(() => categoriesForType(type), [categoriesForType, type]);
+  const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const reportRef = useRef<HTMLDivElement>(null);
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+  const [month0, setMonth0] = useState(now.getMonth());
+  const [filters, setFilters] = useState<Filters>({
+    search: "",
+    type: "all",
+    category: "",
+    accountId: "",
+  });
 
   useEffect(() => {
-    if (categoryOptions.length > 0 && !categoryOptions.some((item) => item.key === category)) {
-      setCategory(categoryOptions[0].key);
-    }
-  }, [category, categoryOptions]);
+    if (!loading && !user) router.replace("/");
+  }, [loading, user, router]);
 
-  const chooseType = (next: TxType) => {
-    setType(next);
-    const options = categoriesForType(next);
-    setCategory(options[0]?.key ?? "");
+  useEffect(() => {
+    if (!user) return;
+    setDataLoading(true);
+    return subscribeTransactions(user.uid, (items) => {
+      setRows(items);
+      setDataLoading(false);
+    });
+  }, [user]);
+
+  const monthKey = `${year}-${String(month0 + 1).padStart(2, "0")}`;
+  const monthRows = useMemo(
+    () => rows.filter((row) => row.date.slice(0, 7) === monthKey),
+    [rows, monthKey]
+  );
+  const filtered = useMemo(() => {
+    const query = filters.search.trim().toLowerCase();
+    return monthRows.filter((row) => {
+      if (filters.type !== "all" && row.type !== filters.type) return false;
+      if (filters.category && row.category !== filters.category) return false;
+      if (filters.accountId && row.accountId !== filters.accountId) return false;
+      if (query) {
+        const haystack = `${row.description} ${row.note ?? ""}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [monthRows, filters]);
+  const totals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const row of monthRows) {
+      if (row.type === "income") income += row.amount;
+      else expense += row.amount;
+    }
+    return { income, expense, balance: income - expense };
+  }, [monthRows]);
+
+  const reportCategories = useMemo(() => {
+    const amounts: Record<string, number> = {};
+    for (const row of monthRows) {
+      if (row.type !== "expense") continue;
+      amounts[row.category] = (amounts[row.category] ?? 0) + row.amount;
+    }
+    return Object.entries(amounts)
+      .map(([key, amount]) => ({ label: labelOf(key), amount }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 8);
+  }, [monthRows, labelOf]);
+
+  const exportPdf = async () => {
+    if (!reportRef.current) return;
+    setExportingPdf(true);
+    try {
+      await exportNodeAsPdf(
+        reportRef.current,
+        `rubjai-${monthKey}.pdf`
+      );
+      notify("ส่งออกรายงาน PDF เรียบร้อย", "success");
+    } catch {
+      notify("ส่งออกรายงาน PDF ไม่สำเร็จ", "error");
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!user || Number(amount) <= 0 || !category) return;
-    setSaving(true);
+  const changeMonth = (delta: number) => {
+    let nextMonth = month0 + delta;
+    let nextYear = year;
+    if (nextMonth < 0) {
+      nextMonth = 11;
+      nextYear -= 1;
+    } else if (nextMonth > 11) {
+      nextMonth = 0;
+      nextYear += 1;
+    }
+    setMonth0(nextMonth);
+    setYear(nextYear);
+  };
+
+  const add = async (tx: NewTransaction) => {
+    if (!user) return;
     try {
-      const tx: NewTransaction = {
-        type,
-        amount: Number(amount),
-        category,
-        description: description.trim() || labelOf(category),
-        date,
-        note: note.trim() || undefined,
-        accountId: accountId || undefined,
-      };
       await addTransaction(user.uid, tx);
-      setAmount("");
-      setDescription("");
-      setNote("");
+      setAddOpen(false);
       notify("บันทึกรายการเรียบร้อย", "success");
     } catch {
-      notify("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error");
-    } finally {
-      setSaving(false);
+      notify("บันทึกรายการไม่สำเร็จ", "error");
     }
   };
 
-  const deleteRow = async (id: string) => {
-    if (!user || !window.confirm("ลบรายการนี้ใช่ไหม?")) return;
+  const edit = async (tx: NewTransaction) => {
+    if (!user || !editing) return;
     try {
-      await removeTransaction(user.uid, id);
+      await updateTransaction(user.uid, editing.id, tx);
+      setEditing(null);
+      notify("แก้ไขรายการเรียบร้อย", "success");
+    } catch {
+      notify("แก้ไขรายการไม่สำเร็จ", "error");
+    }
+  };
+
+  const remove = async () => {
+    if (!user || !pendingDelete) return;
+    try {
+      await removeTransaction(user.uid, pendingDelete.id);
       notify("ลบรายการเรียบร้อย", "success");
     } catch {
-      notify("ลบรายการไม่สำเร็จ ลองใหม่อีกครั้ง", "error");
+      notify("ลบรายการไม่สำเร็จ", "error");
     }
   };
 
-  if (loading || !user) return <main className="grid min-h-screen place-items-center"><Loader2 className="h-8 w-8 animate-spin text-blush-600" /></main>;
-  const balance = totals.income - totals.expense;
+  if (loading || !user) {
+    return (
+      <main className="grid min-h-screen place-items-center">
+        <Loader2 className="h-8 w-8 animate-spin text-blush-500" />
+      </main>
+    );
+  }
+
   return (
     <>
       <Navbar />
-      <main className="pb-safe mx-auto max-w-6xl px-5 py-10">
-        <p className="text-sm font-semibold text-blush-600 dark:text-blush-300">ภาพรวมเดือนนี้</p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight text-blush-700 dark:text-blush-100">
-          เงินของคุณกำลังไปทางไหน?
-        </h1>
+      <main className="pb-safe mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-5 flex items-end justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium text-blush-500 dark:text-blush-300">
+              ภาพรวมการเงิน
+            </p>
+            <h1 className="mt-1 text-2xl font-bold text-blush-700 dark:text-blush-100 sm:text-3xl">
+              รายรับและรายจ่าย
+            </h1>
+          </div>
+          <button
+            onClick={() => setAddOpen(true)}
+            className="hidden items-center gap-2 rounded-xl bg-blush-600 px-4 py-2.5 text-sm font-semibold text-white shadow-soft hover:bg-blush-700 sm:flex"
+          >
+            <Plus className="h-4 w-4" />
+            เพิ่มรายการ
+          </button>
+        </div>
 
-        <section className="mt-7 grid gap-4 sm:grid-cols-3">
-          <Stat label="คงเหลือ" value={formatMoney(balance)} tone="bg-blush-700 text-white" />
-          <Stat label="รายรับ" value={`+ ${formatMoney(totals.income)}`} tone="bg-white dark:bg-plum-900/60 text-emerald-700 dark:text-emerald-300" />
-          <Stat label="รายจ่าย" value={`− ${formatMoney(totals.expense)}`} tone="bg-white dark:bg-plum-900/60 text-rose-600 dark:text-rose-300" />
-        </section>
+        <SummaryCards {...totals} />
 
-        <section className="mt-7 grid gap-6 lg:grid-cols-[330px_1fr]">
-          <aside className="rounded-2xl border border-blush-100 bg-white p-6 shadow-soft dark:border-plum-800 dark:bg-plum-900/60">
-            <h2 className="text-lg font-bold text-blush-700 dark:text-blush-100">เพิ่มรายการ</h2>
-            <form className="mt-5 space-y-4" onSubmit={submit}>
-              <div className="grid grid-cols-2 rounded-xl bg-blush-50 p-1 text-sm font-medium dark:bg-plum-800">
-                <button type="button" onClick={() => chooseType("expense")} className={`rounded-lg px-3 py-2 ${type === "expense" ? "bg-white text-blush-700 shadow-sm dark:bg-plum-700 dark:text-blush-100" : "text-blush-500"}`}>รายจ่าย</button>
-                <button type="button" onClick={() => chooseType("income")} className={`rounded-lg px-3 py-2 ${type === "income" ? "bg-white text-blush-700 shadow-sm dark:bg-plum-700 dark:text-blush-100" : "text-blush-500"}`}>รายรับ</button>
-              </div>
-              <Field label="จำนวนเงิน"><input required inputMode="decimal" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" /></Field>
-              <Field label="หมวดหมู่">
-                <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                  {categoryOptions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-                </select>
-              </Field>
-              {accounts.length > 0 && (
-                <Field label="บัญชี">
-                  <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                    <option value="">ไม่ระบุบัญชี</option>
-                    {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-                  </select>
-                </Field>
-              )}
-              <Field label="รายละเอียด"><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="เช่น ข้าวกลางวัน" /></Field>
-              <Field label="วันที่"><input required type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-              <Field label="โน้ต (ไม่บังคับ)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="เพิ่มเติม" /></Field>
-              <button disabled={saving} className="flex w-full items-center justify-center gap-2 rounded-xl bg-blush-700 px-4 py-3 font-semibold text-white hover:bg-blush-600 disabled:opacity-60">
-                <Plus className="h-4 w-4" />
-                {saving ? "กำลังบันทึก..." : "บันทึกรายการ"}
-              </button>
-            </form>
-          </aside>
+        <div className="mt-5">
+          <FilterBar
+            year={year}
+            month0={month0}
+            onMonth={changeMonth}
+            filters={filters}
+            onFilters={setFilters}
+            onExport={() => {
+              exportTransactionsCsv(filtered, labelOf, accountName);
+              notify("ส่งออกไฟล์ CSV เรียบร้อย", "success");
+            }}
+            onExportPdf={exportPdf}
+            exportingPdf={exportingPdf}
+          />
+        </div>
 
-          <section className="min-h-[480px] rounded-2xl border border-blush-100 bg-white p-6 shadow-soft dark:border-plum-800 dark:bg-plum-900/60">
-            <h2 className="text-lg font-bold text-blush-700 dark:text-blush-100">รายการล่าสุด</h2>
-            <p className="mt-1 text-sm text-blush-500 dark:text-blush-300">แสดง 30 รายการล่าสุด</p>
-            <div className="mt-4 divide-y divide-blush-100 border-t border-blush-100 dark:divide-plum-800 dark:border-plum-800">
-              {dataLoading ? (
-                <div className="grid place-items-center py-24"><Loader2 className="h-6 w-6 animate-spin text-blush-600" /></div>
-              ) : rows.length === 0 ? (
-                <div className="py-24 text-center text-blush-500 dark:text-blush-300">ยังไม่มีรายการ<br /><span className="text-sm">เริ่มบันทึกรายการแรกของคุณได้เลย</span></div>
-              ) : rows.slice(0, 30).map((row) => <TransactionRow key={row.id} row={row} labelOf={labelOf} onDelete={deleteRow} />)}
+        <section className="mt-5" aria-label="รายการธุรกรรม">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <WalletCards className="h-5 w-5 text-blush-500" />
+              <h2 className="font-semibold text-blush-700 dark:text-blush-100">
+                รายการในเดือนนี้
+              </h2>
             </div>
-          </section>
+            <span className="text-sm text-blush-500 dark:text-blush-300">
+              {filtered.length} รายการ
+            </span>
+          </div>
+
+          {dataLoading ? (
+            <div className="grid min-h-64 place-items-center rounded-2xl border border-blush-100 bg-white/70 dark:border-plum-800 dark:bg-plum-900/60">
+              <Loader2 className="h-7 w-7 animate-spin text-blush-500" />
+            </div>
+          ) : (
+            <TransactionList
+              rows={filtered}
+              onEdit={setEditing}
+              onDelete={(id) =>
+                setPendingDelete(rows.find((row) => row.id === id) ?? null)
+              }
+            />
+          )}
         </section>
+
+        <button
+          onClick={() => setAddOpen(true)}
+          aria-label="เพิ่มรายการ"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] right-5 z-30 grid h-14 w-14 place-items-center rounded-full bg-blush-600 text-white shadow-soft hover:bg-blush-700 sm:hidden"
+        >
+          <Plus className="h-6 w-6" />
+        </button>
       </main>
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="เพิ่มรายการ">
+        <TransactionForm onSubmit={add} embedded />
+      </Modal>
+
+      <Modal open={!!editing} onClose={() => setEditing(null)} title="แก้ไขรายการ">
+        {editing && (
+          <TransactionForm
+            initial={editing}
+            onSubmit={edit}
+            embedded
+            submitLabel="บันทึกการแก้ไข"
+          />
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={remove}
+        title="ลบรายการ"
+        message={`ต้องการลบ "${pendingDelete?.description ?? "รายการนี้"}" ใช่หรือไม่`}
+        confirmLabel="ลบรายการ"
+      />
+
+      <MonthlyReportTemplate
+        ref={reportRef}
+        monthLabel={monthLabel(year, month0)}
+        income={totals.income}
+        expense={totals.expense}
+        balance={totals.balance}
+        categories={reportCategories}
+        accounts={[]}
+        generatedAt={new Date().toLocaleString("th-TH")}
+      />
     </>
   );
 }
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block text-sm font-medium text-slate-700"><span className="mb-1.5 block">{label}</span>{children}</label>; }
-function Stat({ label, value, tone }: { label: string; value: string; tone: string }) { return <article className={`rounded-2xl border border-blush-100 p-5 shadow-sm ${tone}`}><span className="text-sm opacity-70">{label}</span><strong className="mt-1 block text-2xl tracking-tight">{value}</strong></article>; }
-function TransactionRow({ row, labelOf, onDelete }: { row: Transaction; labelOf: (key: string) => string; onDelete: (id: string) => void }) { const income = row.type === "income"; return <article className="flex items-center gap-3 py-4"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${income ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-600"}`}>{income ? <ArrowUpRight className="h-5 w-5" /> : <ArrowDownLeft className="h-5 w-5" />}</span><div className="min-w-0 flex-1"><p className="truncate font-semibold text-blush-700 dark:text-blush-100">{row.description}</p><p className="truncate text-xs text-blush-500 dark:text-blush-300">{labelOf(row.category)} · {row.date}{row.note ? ` · ${row.note}` : ""}</p></div><strong className={`text-sm ${income ? "text-emerald-700 dark:text-emerald-300" : "text-rose-600 dark:text-rose-300"}`}>{income ? "+" : "−"} {formatMoney(row.amount)}</strong><button onClick={() => onDelete(row.id)} aria-label="ลบรายการ" className="rounded-lg p-2 text-blush-300 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button></article>; }

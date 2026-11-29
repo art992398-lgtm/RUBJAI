@@ -34,8 +34,8 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-20 border-b border-blush-100 dark:border-plum-800 bg-white/80 dark:bg-plum-900/60 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+      <header className="sticky top-0 z-20 border-b border-blush-100/90 dark:border-plum-800 bg-white/90 dark:bg-plum-900/85 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2">
             <Logo size={34} />
             <span className="text-lg font-bold text-blush-700 dark:text-blush-200">
